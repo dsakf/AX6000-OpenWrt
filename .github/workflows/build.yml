@@ -1,0 +1,71 @@
+name: Build ImmortalWrt AX6000
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialization environment
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install build-essential clang flex bison g++ gawk \
+          gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+          python3-distutils rsync unzip zlib1g-dev file wget curl
+
+      - name: Clone ImmortalWrt 24.10 Source
+        run: |
+          GH="https://github.com"
+          git clone --depth=1 -b openwrt-24.10 "$GH/immortalwrt/immortalwrt.git" openwrt
+
+      - name: Update & Install Feeds
+        working-directory: ./openwrt
+        run: |
+          GH="https://github.com"
+          echo "src-git passwall_packages $GH/xiaorouji/openwrt-passwall-packages.git;main" >> feeds.conf.default
+          echo "src-git passwall $GH/xiaorouji/openwrt-passwall.git;main" >> feeds.conf.default
+          echo "src-git mosdns $GH/sbwml/luci-app-mosdns.git;v5" >> feeds.conf.default
+          git clone --depth=1 "$GH/destan19/OpenAppFilter.git" package/OpenAppFilter
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure Firmware
+        working-directory: ./openwrt
+        run: |
+          cat << 'EOF' > .config
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_luci-theme-bootstrap=y
+          CONFIG_PACKAGE_luci-app-passwall=y
+          CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y
+          CONFIG_PACKAGE_luci-app-mosdns=y
+          CONFIG_PACKAGE_luci-app-oaf=y
+          CONFIG_PACKAGE_luci-app-udpxy=y
+          CONFIG_PACKAGE_luci-app-ttyd=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_htop=y
+          EOF
+          make defconfig
+
+      - name: Download Packages
+        working-directory: ./openwrt
+        run: make download -j8
+
+      - name: Compile Firmware
+        working-directory: ./openwrt
+        run: make -j$(nproc) || make -j1 V=s
+
+      - name: Upload Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: Redmi-AX6000-Firmware
+          path: openwrt/bin/targets/mediatek/filogic/*ubootmod*
